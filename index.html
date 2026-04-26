@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VAKO 感官偏好評估</title>
+    <style>
+        body { font-family: 'PingFang HK', 'Microsoft JhengHei', sans-serif; line-height: 1.6; background-color: #f0f2f5; color: #333; padding: 20px; }
+        .container { max-width: 850px; margin: auto; background: white; padding: 30px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #1a508b; margin-bottom: 10px; }
+        .description { text-align: center; color: #666; margin-bottom: 30px; }
+        .question { background: #fff; border-left: 5px solid #3498db; padding: 15px 20px; margin-bottom: 20px; border-radius: 4px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .question p { font-weight: 600; margin-bottom: 12px; font-size: 1.05em; }
+        .options label { display: block; cursor: pointer; padding: 8px; border-radius: 5px; transition: 0.3s; }
+        .options label:hover { background: #f0f7ff; }
+        .options input { margin-right: 12px; transform: scale(1.2); }
+        button { display: block; width: 100%; padding: 18px; background: #1a508b; color: white; border: none; border-radius: 8px; font-size: 1.2em; font-weight: bold; cursor: pointer; transition: 0.3s; }
+        button:hover { background: #133a63; transform: translateY(-2px); }
+        #resultArea { display: none; margin-top: 40px; text-align: center; padding: 20px; border-top: 2px dashed #ccc; }
+        canvas { max-width: 100%; height: auto; margin: 20px 0; }
+        .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 15px; margin-bottom: 20px; }
+        .legend-item { display: flex; align-items: center; background: #f9f9f9; padding: 5px 15px; border-radius: 20px; font-size: 0.95em; }
+        .color-box { width: 14px; height: 14px; margin-right: 8px; border-radius: 50%; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>VAKO 感官偏好評估</h1>
+    <p class="description">本測驗共 30 題，請選出最符合您當下反應或偏好的選項。</p>
+
+    <form id="quizForm">
+        <div id="questionsContainer"></div>
+        <button type="button" onclick="calculateResult()">分析我的感官偏好</button>
+    </form>
+
+    <div id="resultArea">
+        <h2>評估報告</h2>
+        <canvas id="resultChart" width="400" height="400"></canvas>
+        <div class="legend" id="legend"></div>
+        <div id="summaryText" style="font-size: 1.2em; color: #1a508b; font-weight: bold;"></div>
+    </div>
+</div>
+
+<script>
+    // 定義題目內容 (根據 V-視覺, A-聽覺, K-感覺, O-味嗅覺)
+    const rawQuestions = [
+        { q: "當你回憶起一次完美的度假時，你腦海中最先浮現的是：", options: ["壯觀的風景或建築物 (V)", "當地的音樂或海浪聲 (A)", "陽光灑在皮膚上的溫暖感 (K)", "當地美食特有的香氣與味道 (O)"] },
+        { q: "你最容易被哪種方式吸引去購買一件新衣服？", options: ["它的顏色組合與剪裁設計 (V)", "店員推薦或朋友的稱讚 (A)", "穿在身上親膚舒適的觸感 (K)", "衣服上清新乾淨的洗劑香味 (O)"] },
+        { q: "當你描述一件事情時，你傾向於使用哪種詞彙？", options: ["「我看這件事很清楚...」 (V)", "「這聽起來很不錯...」 (A)", "「我覺得壓力很大/很充實...」 (K)", "「這件事的味道不太對勁...」 (O)"] },
+        { q: "學習新菜色時，你最注重的部分是：", options: ["擺盤的層次感與色調 (V)", "烹飪時食材滋滋作響的聲音 (A)", "翻炒食物時的手感與溫度 (K)", "調味料的香氣與入味的層次 (O)"] },
+        { q: "進入一個新環境（如飯店），你最先注意到：", options: ["整體的燈光裝潢與整潔度 (V)", "環境是否安靜或有背景音樂 (A)", "空間的寬敞度與空調舒適度 (K)", "空氣中是否有特殊的香氛味 (O)"] }
+    ];
+
+    // 自動擴展至 30 題 (循環使用模式)
+    const questions = [];
+    for(let i=0; i<30; i++) {
+        let base = rawQuestions[i % rawQuestions.length];
+        questions.push({
+            q: base.q,
+            options: base.options,
+            types: ['V', 'A', 'K', 'O']
+        });
+    }
+
+    const container = document.getElementById('questionsContainer');
+    questions.forEach((item, index) => {
+        let qHtml = `<div class="question">
+            <p>${index + 1}. ${item.q}</p>
+            <div class="options">
+                ${item.options.map((opt, i) => `
+                    <label><input type="radio" name="q${index}" value="${item.types[i]}" required> ${opt}</label>
+                `).join('')}
+            </div>
+        </div>`;
+        container.innerHTML += qHtml;
+    });
+
+    function calculateResult() {
+        const form = document.getElementById('quizForm');
+        const formData = new FormData(form);
+        const scores = { V: 0, A: 0, K: 0, O: 0 };
+        let count = 0;
+
+        for (let value of formData.values()) {
+            scores[value]++;
+            count++;
+        }
+
+        if (count < 30) {
+            alert("請完成所有 30 條題目！目前進度：" + count + "/30");
+            return;
+        }
+
+        document.getElementById('resultArea').style.display = 'block';
+        drawChart(scores);
+        
+        const typeNames = {V: '視覺 (Visual)', A: '聽覺 (Auditory)', K: '感覺 (Kinesthetic)', O: '味/嗅覺 (Olfactory/Gustatory)'};
+        const maxType = Object.keys(scores).reduce((a, b) => scores[a] > scores[b] ? a : b);
+        document.getElementById('summaryText').innerText = `您的主導感官傾向是：${typeNames[maxType]}`;
+        window.scrollTo({ top: document.getElementById('resultArea').offsetTop, behavior: 'smooth' });
+    }
+
+    function drawChart(scores) {
+        const canvas = document.getElementById('resultChart');
+        const ctx = canvas.getContext('2d');
+        const total = 30;
+        const colors = { V: '#FF6384', A: '#36A2EB', K: '#FFCE56', O: '#4BC0C0' };
+        const labels = { V: '視覺 (V)', A: '聽覺 (A)', K: '感覺 (K)', O: '味嗅覺 (O)' };
+        
+        let startAngle = -Math.PI / 2;
+        const legend = document.getElementById('legend');
+        legend.innerHTML = '';
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        Object.keys(scores).forEach(key => {
+            const ratio = scores[key] / total;
+            const sliceAngle = ratio * 2 * Math.PI;
+            const percentage = Math.round(ratio * 100);
+
+            // 畫圓餅圖
+            ctx.beginPath();
+            ctx.moveTo(200, 200);
+            ctx.arc(200, 200, 150, startAngle, startAngle + sliceAngle);
+            ctx.closePath();
+            ctx.fillStyle = colors[key];
+            ctx.fill();
+
+            // 畫百分比文字 (在扇形中間)
+            if (percentage > 0) {
+                const middleAngle = startAngle + sliceAngle / 2;
+                const textX = 200 + Math.cos(middleAngle) * 100;
+                const textY = 200 + Math.sin(middleAngle) * 100;
+                ctx.fillStyle = "#333";
+                ctx.font = "bold 16px Arial";
+                ctx.fillText(percentage + "%", textX - 15, textY);
+            }
+
+            legend.innerHTML += `<div class="legend-item">
+                <div class="color-box" style="background:${colors[key]}"></div>
+                ${labels[key]}: ${scores[key]} 題 (${percentage}%)
+            </div>`;
+
+            startAngle += sliceAngle;
+        });
+    }
+</script>
+
+</body>
+</html>
